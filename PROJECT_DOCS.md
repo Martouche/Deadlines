@@ -51,7 +51,7 @@ lib/
   auth.ts                    getProfile, requireUser, requireAdmin, assertAdmin
   data.ts                    read (erreur explicite), readAll (pagination au-delà de 1000 lignes)
   logger.ts, redact.ts       Logs structurés, masquage des données sensibles
-  notify.ts                  E-mails de notification
+  mail.ts, notify.ts         Envoi SMTP, e-mails de notification
   safe-redirect.ts           Filtre anti-redirection ouverte
   format.ts                  Dates (fuseau Europe/Paris), montants, durées
   files.ts, csv.ts           Noms de fichiers, cellules CSV
@@ -99,7 +99,7 @@ npm run dev
 | `npm test` | Tests unitaires et règles d'accès (aucune base requise) |
 | `npm run typecheck` / `npm run lint` | Types / ESLint |
 
-**Variables** (détail dans `.env.example`) : `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL` (obligatoires, figées au build), `SUPABASE_SERVICE_ROLE_KEY` (invitations), `SMTP_*` et `NOTIFY_FROM` (e-mails).
+**Variables** (détail dans `.env.example`) : `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL` (obligatoires, figées au build), `SUPABASE_SERVICE_ROLE_KEY` (invitations), `SMTP_*` et `NOTIFY_FROM` (e-mails), `CRON_SECRET` et `ALERT_EMAIL` (alerte base injoignable).
 
 **Base** : exécuter les fichiers de `supabase/migrations/` dans l'ordre, dans le SQL Editor. Puis, une fois son compte créé : `update public.profiles set role = 'admin' where email = '…';`
 
@@ -107,7 +107,7 @@ npm run dev
 
 **Déploiement** : push sur `main`. Lancer d'abord `npm test && npm run lint && npm run build`.
 
-**Maintien en éveil** : `vercel.json` appelle `/api/keep-alive` chaque jour vers 6 h UTC. Suivi dans Vercel → Settings → Cron Jobs ; un échec répond 503. L'appel réduit le risque de mise en pause sans le supprimer.
+**Maintien en éveil** : `vercel.json` appelle `/api/keep-alive` chaque jour vers 6 h UTC. Suivi dans Vercel → Settings → Cron Jobs ; un échec répond 503 et envoie un e-mail à `ALERT_EMAIL` (à défaut `SMTP_USER`), à condition que `CRON_SECRET` soit défini. L'appel réduit le risque de mise en pause sans le supprimer.
 
 ## 5. Conventions et points de vigilance
 

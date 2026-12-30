@@ -1,11 +1,11 @@
 import "server-only"
 import { after } from "next/server"
-import nodemailer from "nodemailer"
 
 import { getProfile } from "@/lib/auth"
 import { read } from "@/lib/data"
 import { env } from "@/lib/env"
 import { describeError, logEvent, newRef } from "@/lib/logger"
+import { createMailer } from "@/lib/mail"
 import { createClient } from "@/lib/supabase/server"
 
 type Notification = {
@@ -67,26 +67,6 @@ async function recipients(projectId: string) {
 }
 
 /**
- * Transport SMTP (boîte OVH : ssl0.ovh.net:465). Identifiants lus dans les variables
- * d'environnement, jamais dans le code. null si la configuration est incomplète.
- */
-function smtpTransport() {
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) return null
-  const port = Number(SMTP_PORT ?? 465)
-  return nodemailer.createTransport({
-    host: SMTP_HOST,
-    port,
-    secure: port === 465, // 465 : TLS direct ; 587 : STARTTLS
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
-    // Par défaut 2 min : la fonction serveur serait coupée avant d'avoir journalisé l'échec.
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 20_000,
-  })
-}
-
-/**
  * Programme l'envoi après la réponse : l'action n'attend jamais l'e-mail. Ne lève jamais :
  * à ce stade le message ou le document est déjà enregistré, un échec d'e-mail ne doit pas
  * faire croire à l'utilisateur que son action a échoué (il la referait).
@@ -107,11 +87,10 @@ export async function notify(notification: Notification) {
 
 async function schedule(notification: Notification) {
   const ref = newRef()
-  const transport = smtpTransport()
-  const from = process.env.NOTIFY_FROM ?? process.env.SMTP_USER
+  const mailer = createMailer()
   const context = { event: notification.event, projectId: notification.projectId }
 
-  if (!transport || !from) {
+  if (!mailer) {
     await logEvent({
       level: "info",
       action: "notify.skipped",
@@ -129,8 +108,7 @@ async function schedule(notification: Notification) {
     // Un envoi par destinataire : aucun client ne voit l'adresse des autres.
     const results = await Promise.allSettled(
       to.map((recipient) =>
-        transport.sendMail({
-          from,
+        mailer.send({
           to: recipient,
           subject: notification.subject,
           html: renderHtml(notification),
@@ -138,7 +116,7 @@ async function schedule(notification: Notification) {
         }),
       ),
     )
-    transport.close()
+    mailer.close()
     const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected")
     await logEvent({
       level: failures.length > 0 ? "error" : "info",
