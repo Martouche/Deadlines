@@ -7,6 +7,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Tout sauf les assets statiques et les images.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // Tout sauf les assets statiques, les images et le Cron (sans session).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/keep-alive$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 }

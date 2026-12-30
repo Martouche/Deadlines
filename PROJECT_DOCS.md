@@ -29,6 +29,7 @@ app/
   globals.css                Jetons de couleur clair/sombre, règles de focus
   error.tsx                  Erreurs des layouts
   (auth)/login/              Page et actions de connexion (lien magique, mot de passe)
+  api/keep-alive/route.ts    Appel quotidien (Cron, vercel.json) contre la mise en pause de Supabase
   auth/confirm/route.ts      Arrivée des liens e-mail → ouverture de session
   auth/expired/route.ts      Nettoie une session révoquée (évite une boucle /login ↔ /)
   (portal)/                  Espace connecté (requireUser dans le layout)
@@ -105,6 +106,8 @@ npm run dev
 **Réglages Supabase** : inscriptions publiques désactivées, Site URL et Redirect URLs renseignées, modèles d'e-mail pointant sur `/auth/confirm?token_hash=…&type=…`.
 
 **Déploiement** : push sur `main`. Lancer d'abord `npm test && npm run lint && npm run build`.
+
+**Maintien en éveil** : `vercel.json` appelle `/api/keep-alive` chaque jour vers 6 h UTC. Suivi dans Vercel → Settings → Cron Jobs ; un échec répond 503. L'appel réduit le risque de mise en pause sans le supprimer.
 
 ## 5. Conventions et points de vigilance
 
