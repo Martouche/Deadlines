@@ -3,6 +3,7 @@ import { after } from "next/server"
 import nodemailer from "nodemailer"
 
 import { getProfile } from "@/lib/auth"
+import { read } from "@/lib/data"
 import { env } from "@/lib/env"
 import { describeError, logEvent, newRef } from "@/lib/logger"
 import { createClient } from "@/lib/supabase/server"
@@ -47,19 +48,22 @@ async function recipients(projectId: string) {
   const supabase = await createClient()
 
   if (actor.role === "admin") {
-    const { data: project } = await supabase.from("projects").select("status").eq("id", projectId).maybeSingle()
+    const project = await read("notify:projet", supabase.from("projects").select("status").eq("id", projectId).maybeSingle())
     if (!project || project.status === "draft") return []
-    const { data } = await supabase
-      .from("project_members")
-      .select("profile:profiles(email)")
-      .eq("project_id", projectId)
-      .returns<{ profile: { email: string } | null }[]>()
-    return (data ?? []).flatMap((m) => (m.profile ? [m.profile.email] : []))
+    const members = await read(
+      "notify:membres",
+      supabase
+        .from("project_members")
+        .select("profile:profiles(email)")
+        .eq("project_id", projectId)
+        .returns<{ profile: { email: string } | null }[]>(),
+    )
+    return (members ?? []).flatMap((m) => (m.profile ? [m.profile.email] : []))
   }
 
   // Les profils admin sont lisibles par les clients (RLS) : pas besoin de clé de service.
-  const { data } = await supabase.from("profiles").select("email").eq("role", "admin")
-  return (data ?? []).map((p) => p.email as string).filter((email) => email !== actor.email)
+  const admins = await read("notify:admins", supabase.from("profiles").select("email").eq("role", "admin"))
+  return (admins ?? []).map((p) => p.email as string).filter((email) => email !== actor.email)
 }
 
 /**
@@ -75,11 +79,33 @@ function smtpTransport() {
     port,
     secure: port === 465, // 465 : TLS direct ; 587 : STARTTLS
     auth: { user: SMTP_USER, pass: SMTP_PASS },
+    // Par défaut 2 min : la fonction serveur serait coupée avant d'avoir journalisé l'échec.
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
   })
 }
 
-/** Programme l'envoi après la réponse : l'action n'attend jamais l'e-mail. */
+/**
+ * Programme l'envoi après la réponse : l'action n'attend jamais l'e-mail. Ne lève jamais :
+ * à ce stade le message ou le document est déjà enregistré, un échec d'e-mail ne doit pas
+ * faire croire à l'utilisateur que son action a échoué (il la referait).
+ */
 export async function notify(notification: Notification) {
+  try {
+    await schedule(notification)
+  } catch (error) {
+    await logEvent({
+      level: "error",
+      action: "notify.failed",
+      ref: newRef(),
+      context: { event: notification.event, projectId: notification.projectId },
+      error: describeError(error),
+    })
+  }
+}
+
+async function schedule(notification: Notification) {
   const ref = newRef()
   const transport = smtpTransport()
   const from = process.env.NOTIFY_FROM ?? process.env.SMTP_USER

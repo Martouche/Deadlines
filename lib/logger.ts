@@ -1,11 +1,12 @@
 import "server-only"
 import { after } from "next/server"
 
+import { redactContext, truncate } from "@/lib/redact"
 import { createClient } from "@/lib/supabase/server"
 
-export type LogLevel = "info" | "warn" | "error"
+type LogLevel = "info" | "warn" | "error"
 
-export type LogEntry = {
+type LogEntry = {
   level: LogLevel
   action: string
   ref: string
@@ -44,9 +45,15 @@ export function describeError(error: unknown): string {
  * Écrit un log :
  *  - immédiatement sur la sortie standard (terminal local, Logs Vercel), en JSON ;
  *  - dans la table app_logs après la réponse (visible sur /admin/logs), si un utilisateur est connecté.
+ * Le contexte est nettoyé (lib/redact.ts) : ni secret, ni contenu rédigé, ni coordonnées.
  * Ne lève jamais d'exception : un log raté ne doit pas casser l'action.
  */
-export async function logEvent(entry: LogEntry) {
+export async function logEvent(raw: LogEntry) {
+  const entry: LogEntry = {
+    ...raw,
+    context: raw.context && redactContext(raw.context),
+    error: raw.error === undefined ? undefined : truncate(raw.error, 4000),
+  }
   const line = JSON.stringify({ ts: new Date().toISOString(), ...entry })
   if (entry.level === "error") console.error(line)
   else if (entry.level === "warn") console.warn(line)

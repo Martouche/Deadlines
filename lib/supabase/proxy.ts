@@ -5,6 +5,14 @@ import { env } from "@/lib/env"
 
 const PUBLIC_PATHS = ["/login", "/auth"]
 
+/** Redirection qui conserve les cookies de session posés par Supabase (sinon le jeton rafraîchi est perdu). */
+function redirectWithSession(url: URL, response: NextResponse) {
+  const redirect = NextResponse.redirect(url)
+  response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie))
+  redirect.headers.set("Cache-Control", "private, no-store")
+  return redirect
+}
+
 /**
  * Rafraîchit la session Supabase à chaque requête et redirige les visiteurs
  * non connectés vers /login. Contrôle « optimiste » : l'autorisation réelle
@@ -29,21 +37,22 @@ export async function updateSession(request: NextRequest) {
   // c'est cet appel qui rafraîchit le jeton expiré.
   const { data } = await supabase.auth.getClaims()
   const isLoggedIn = Boolean(data?.claims)
-  const { pathname } = request.nextUrl
+  const { pathname, search } = request.nextUrl
   const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 
   if (!isLoggedIn && !isPublic) {
     const url = request.nextUrl.clone()
     url.pathname = "/login"
-    url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`
-    return NextResponse.redirect(url)
+    // Avec la query : les liens des e-mails pointent sur ?task=…
+    url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`
+    return redirectWithSession(url, response)
   }
 
   if (isLoggedIn && pathname === "/login") {
     const url = request.nextUrl.clone()
     url.pathname = "/"
     url.search = ""
-    return NextResponse.redirect(url)
+    return redirectWithSession(url, response)
   }
 
   return response

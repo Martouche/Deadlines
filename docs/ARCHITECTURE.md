@@ -1,3 +1,5 @@
+> Document de conception d'origine, conservé pour l'historique. La référence à jour est [PROJECT_DOCS.md](../PROJECT_DOCS.md).
+
 # Portail Client — Architecture & guide d'implémentation
 
 Stack : Next.js (App Router) · Tailwind · shadcn/ui · @hello-pangea/dnd · Lucide · Supabase (Postgres, Auth, Storage, RLS).

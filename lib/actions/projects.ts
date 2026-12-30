@@ -7,7 +7,7 @@ import { euros, formContext, requiredText, text } from "@/lib/actions/form"
 import { check, checkRows, runAction } from "@/lib/actions/run"
 import { assertAdmin } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
-import type { ActionResult, ProjectStatus } from "@/lib/types"
+import type { ActionResult, ProjectStatus, TaskPriority } from "@/lib/types"
 
 function projectFields(formData: FormData) {
   return {
@@ -59,6 +59,43 @@ export async function setProjectStatus(projectId: string, status: ProjectStatus)
   })
 }
 
+type SourceTask = {
+  title: string
+  description: string | null
+  priority: TaskPriority
+  position: number
+  task_labels: { label_id: string }[]
+  task_checklist_items: { title: string; position: number }[]
+}
+
+/** Copie des tâches, avec leurs étiquettes et sous-tâches, dans un autre projet. */
+async function copyTasks(supabase: Awaited<ReturnType<typeof createClient>>, tasks: SourceTask[], projectId: string) {
+  // Identifiants générés ici pour relier étiquettes et sous-tâches aux nouvelles tâches.
+  const copies = tasks.map((t) => ({ source: t, id: crypto.randomUUID() }))
+  if (copies.length > 0) {
+    check(
+      await supabase.from("tasks").insert(
+        copies.map(({ source: t, id }) => ({
+          id,
+          project_id: projectId,
+          title: t.title,
+          description: t.description,
+          priority: t.priority,
+          position: t.position,
+          status: "todo",
+        })),
+      ),
+      "Copie des tâches",
+    )
+    const labels = copies.flatMap(({ source: t, id }) => t.task_labels.map((l) => ({ task_id: id, label_id: l.label_id })))
+    if (labels.length > 0) check(await supabase.from("task_labels").insert(labels), "Copie des étiquettes")
+    const items = copies.flatMap(({ source: t, id }) =>
+      t.task_checklist_items.map((c) => ({ task_id: id, title: c.title, position: c.position })),
+    )
+    if (items.length > 0) check(await supabase.from("task_checklist_items").insert(items), "Copie des sous-tâches")
+  }
+}
+
 /**
  * Duplique un projet comme modèle : tâches (remises « À faire », sans échéance),
  * étiquettes et sous-tâches (décochées). Ni documents, ni commentaires, ni temps.
@@ -77,7 +114,8 @@ export async function duplicateProject(projectId: string, _prev: ActionResult, f
         .from("tasks")
         .select("id, title, description, priority, position, task_labels(label_id), task_checklist_items(title, position)")
         .eq("project_id", projectId)
-        .order("position"),
+        .order("position")
+        .returns<SourceTask[]>(),
       "Lecture des tâches du projet source",
     )
 
@@ -98,29 +136,12 @@ export async function duplicateProject(projectId: string, _prev: ActionResult, f
       "Création de la copie",
     )
 
-    // Identifiants générés ici pour relier étiquettes et sous-tâches aux nouvelles tâches.
-    const copies = tasks.map((t) => ({ source: t, id: crypto.randomUUID() }))
-    if (copies.length > 0) {
-      check(
-        await supabase.from("tasks").insert(
-          copies.map(({ source: t, id }) => ({
-            id,
-            project_id: created.id,
-            title: t.title,
-            description: t.description,
-            priority: t.priority,
-            position: t.position,
-            status: "todo",
-          })),
-        ),
-        "Copie des tâches",
-      )
-      const labels = copies.flatMap(({ source: t, id }) => t.task_labels.map((l) => ({ task_id: id, label_id: l.label_id })))
-      if (labels.length > 0) check(await supabase.from("task_labels").insert(labels), "Copie des étiquettes")
-      const items = copies.flatMap(({ source: t, id }) =>
-        t.task_checklist_items.map((c) => ({ task_id: id, title: c.title, position: c.position })),
-      )
-      if (items.length > 0) check(await supabase.from("task_checklist_items").insert(items), "Copie des sous-tâches")
+    // Pas de transaction via l'API : si la copie échoue en route, on retire le projet incomplet.
+    try {
+      await copyTasks(supabase, tasks, created.id)
+    } catch (error) {
+      check(await supabase.from("projects").delete().eq("id", created.id), "Annulation de la copie incomplète")
+      throw error
     }
 
     redirect(`/projects/${created.id}`)

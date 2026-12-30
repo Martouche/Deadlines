@@ -5,6 +5,8 @@ import { refresh } from "next/cache"
 import { formContext, requiredText, text } from "@/lib/actions/form"
 import { ActionError, check, checkRows, runAction } from "@/lib/actions/run"
 import { assertAdmin } from "@/lib/auth"
+import { downloadFileName } from "@/lib/files"
+import { describeError, logEvent, newRef } from "@/lib/logger"
 import { notify } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/server"
 import type { ActionResult, DocumentKind } from "@/lib/types"
@@ -25,20 +27,22 @@ export async function addLinkDocument(projectId: string, _prev: ActionResult, fo
   return runAction("documents.link.add", { projectId, ...formContext(formData) }, async () => {
     await assertAdmin()
     const url = requiredText(formData, "url", "L'URL")
-    if (!/^https?:\/\//i.test(url)) throw new ActionError("L'URL doit commencer par https://")
+    if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) throw new ActionError("L'URL n'est pas valide : elle doit commencer par https://")
+    const title = requiredText(formData, "title", "Le titre")
+    const visible = formData.get("visible_to_client") === "on"
     const supabase = await createClient()
     check(
       await supabase.from("project_documents").insert({
         project_id: projectId,
         kind: (text(formData, "kind") ?? "link") as DocumentKind,
-        title: requiredText(formData, "title", "Le titre"),
+        title,
         description: text(formData, "description"),
         url,
-        visible_to_client: formData.get("visible_to_client") === "on",
+        visible_to_client: visible,
       }),
       "Ajout du lien",
     )
-    if (formData.get("visible_to_client") === "on") await notifyDocument(projectId, requiredText(formData, "title", "Le titre"))
+    if (visible) await notifyDocument(projectId, title)
     refresh()
   })
 }
@@ -64,7 +68,16 @@ export async function registerUpload(
     })
     if (error) {
       // Pas de fichier orphelin dans le bucket.
-      await supabase.storage.from("project-files").remove([file.path])
+      const cleanup = await supabase.storage.from("project-files").remove([file.path])
+      if (cleanup.error || cleanup.data.length === 0) {
+        await logEvent({
+          level: "error",
+          action: "documents.upload.orphan",
+          ref: newRef(),
+          context: { path: file.path },
+          error: cleanup.error ? describeError(cleanup.error) : "Fichier non supprimé du bucket",
+        })
+      }
       check({ data: null, error }, "Enregistrement du fichier")
     }
     if (file.visibleToClient) await notifyDocument(projectId, file.title)
@@ -103,21 +116,20 @@ export async function deleteDocument(documentId: string): Promise<ActionResult> 
   })
 }
 
-/** URL signée d'une minute. La RLS Storage refuse si l'utilisateur n'a pas accès au document. */
 type DownloadResult = ActionResult & { url?: string }
 
+/** URL signée d'une minute. La RLS Storage refuse si l'utilisateur n'a pas accès au document. */
 export async function getDownloadUrl(documentId: string): Promise<DownloadResult> {
   return runAction("documents.download", { documentId }, async (): Promise<DownloadResult> => {
     const supabase = await createClient()
     const doc = check(
-      await supabase.from("project_documents").select("storage_path, title").eq("id", documentId).maybeSingle(),
+      await supabase.from("project_documents").select("storage_path, title, mime_type").eq("id", documentId).maybeSingle(),
       "Lecture du document",
     )
     if (!doc?.storage_path) throw new ActionError("Document introuvable.")
 
-    const fileName = doc.storage_path.split("/").pop()?.replace(/^[0-9a-f-]{36}-/, "") ?? doc.title
     const signed = check(
-      await supabase.storage.from("project-files").createSignedUrl(doc.storage_path, 60, { download: fileName }),
+      await supabase.storage.from("project-files").createSignedUrl(doc.storage_path, 60, { download: downloadFileName(doc) }),
       "Préparation du téléchargement",
     )
     return { url: signed.signedUrl }

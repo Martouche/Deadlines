@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { FolderKanban, Plus } from "lucide-react"
-import { addDays, format, startOfMonth } from "date-fns"
+import { addDays, format, parseISO } from "date-fns"
 
 import { EmptyState } from "@/components/app/empty-state"
 import { PageHeader } from "@/components/app/page-header"
@@ -9,8 +9,8 @@ import { StaggerGroup, StaggerItem } from "@/components/app/stagger"
 import { ProjectCard } from "@/components/project/project-card"
 import { PriorityBadge } from "@/components/project/status-badges"
 import { buttonVariants } from "@/components/ui/button"
-import { read } from "@/lib/data"
-import { formatDeadline, formatMinutes } from "@/lib/format"
+import { read, readAll } from "@/lib/data"
+import { formatDeadline, formatMinutes, isoDay, startOfCurrentMonth } from "@/lib/format"
 import { createClient } from "@/lib/supabase/server"
 import type { ProjectOverview, TaskPriority } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -28,7 +28,7 @@ type UpcomingTask = {
 
 export default async function AdminDashboardPage() {
   const supabase = await createClient()
-  const today = new Date()
+  const today = isoDay()
 
   const [projects, upcoming, timeRows] = await Promise.all([
     read(
@@ -47,19 +47,23 @@ export default async function AdminDashboardPage() {
         .select("id, title, deadline, priority, project_id, project:projects(title)")
         .neq("status", "done")
         .not("deadline", "is", null)
-        .lte("deadline", format(addDays(today, 14), "yyyy-MM-dd"))
+        .lte("deadline", format(addDays(parseISO(today), 14), "yyyy-MM-dd"))
         .order("deadline")
         .limit(8)
         .returns<UpcomingTask[]>(),
     ),
-    read(
-      "time_entries",
-      supabase.from("time_entries").select("minutes").gte("started_at", startOfMonth(today).toISOString()),
+    readAll<{ minutes: number | null }>("time_entries", (from, to) =>
+      supabase
+        .from("time_entries")
+        .select("minutes")
+        .gte("started_at", startOfCurrentMonth())
+        .order("id")
+        .range(from, to),
     ),
   ])
 
   const active = projects ?? []
-  const minutesThisMonth = (timeRows ?? []).reduce((sum, r) => sum + (r.minutes ?? 0), 0)
+  const minutesThisMonth = timeRows.reduce((sum, r) => sum + (r.minutes ?? 0), 0)
   const stats = [
     { label: "Projets en cours", value: String(active.length) },
     { label: "Tâches en retard", value: String(active.reduce((s, p) => s + p.overdue_tasks, 0)), alert: true },
@@ -139,7 +143,7 @@ export default async function AdminDashboardPage() {
                     <span
                       className={cn(
                         "text-xs",
-                        t.deadline < format(today, "yyyy-MM-dd") ? "text-red-700 dark:text-red-300" : "text-muted-foreground",
+                        t.deadline < today ? "text-red-700 dark:text-red-300" : "text-muted-foreground",
                       )}
                     >
                       {formatDeadline(t.deadline)}

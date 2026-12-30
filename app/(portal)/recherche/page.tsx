@@ -21,7 +21,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/recherche
   const { q } = await searchParams
   const query = typeof q === "string" ? q.trim() : ""
   // Caractères réservés de la syntaxe de filtre PostgREST retirés.
-  const term = query.replace(/[,()*%\\]/g, " ").trim()
+  const term = query.replace(/[,()*%"\\]/g, " ").trim()
 
   if (!term) {
     return (

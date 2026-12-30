@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { NativeSelect } from "@/components/ui/native-select"
+import { reportClientError } from "@/lib/actions/account"
 import {
   addLinkDocument,
   deleteDocument,
@@ -38,8 +39,8 @@ import {
   setDocumentVisibility,
 } from "@/lib/actions/documents"
 import { DOCUMENT_KINDS, optionOf } from "@/lib/constants"
+import { safeFileName } from "@/lib/files"
 import { formatBytes, formatDate } from "@/lib/format"
-import { reportClientError } from "@/lib/actions/account"
 import { createClient } from "@/lib/supabase/client"
 import type { DocumentKind, ProjectDocument } from "@/lib/types"
 
@@ -167,11 +168,7 @@ function UploadDialog({ projectId }: { projectId: string }) {
         const file = fileRef.current?.files?.[0]
         if (!file) return { error: "Choisis un fichier." }
 
-        const safeName = file.name
-          .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "")
-          .replace(/[^w.-]+/g, "-")
-        const path = `${projectId}/${crypto.randomUUID()}-${safeName}`
+        const path = `${projectId}/${crypto.randomUUID()}-${safeFileName(file.name)}`
         // Envoi direct navigateur → Storage : un échec n'atteint pas le serveur, on le lui signale.
         const { error } = await createClient()
           .storage.from("project-files")

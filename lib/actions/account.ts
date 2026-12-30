@@ -31,5 +31,13 @@ export async function updatePassword(_prev: ActionResult, formData: FormData): P
 
 /** Erreur survenue dans le navigateur (error.tsx) : remontée dans les logs serveur. */
 export async function reportClientError(report: { message: string; digest?: string; path: string }) {
-  await logEvent({ level: "error", action: "client.error", ref: newRef(), context: report, error: report.message })
+  // Appelable par n'importe quel visiteur : seuls ces champs, en texte, sont retenus (taille bornée par logEvent).
+  const field = (value: unknown) => (typeof value === "string" ? value : undefined)
+  await logEvent({
+    level: "error",
+    action: "client.error",
+    ref: newRef(),
+    context: { digest: field(report?.digest), path: field(report?.path) },
+    error: field(report?.message) ?? "Message absent",
+  })
 }

@@ -17,3 +17,21 @@ export async function read<T>(label: string, query: PromiseLike<{ data: T; error
   }
   return data
 }
+
+const PAGE_SIZE = 1000
+
+/**
+ * Lit toutes les lignes, page par page : l'API Supabase tronque sans erreur au-delà de 1000.
+ * La requête doit être triée sur une clé unique, sinon les pages peuvent se chevaucher.
+ */
+export async function readAll<T>(
+  label: string,
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: PostgrestError | null }>,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (;;) {
+    const batch = (await read(label, page(rows.length, rows.length + PAGE_SIZE - 1))) ?? []
+    rows.push(...batch)
+    if (batch.length < PAGE_SIZE) return rows
+  }
+}

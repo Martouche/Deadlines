@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { format } from "date-fns"
 import { Loader2, Play, Square, Trash2 } from "lucide-react"
 
 import { ConfirmButton } from "@/components/app/confirm-button"
@@ -13,7 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect } from "@/components/ui/native-select"
 import { addManualEntry, deleteTimeEntry, startTimer, stopTimer } from "@/lib/actions/time"
-import { formatDate, formatMinutes } from "@/lib/format"
+import { formatDate, formatMinutes, isoDay } from "@/lib/format"
 import type { TimeEntry } from "@/lib/types"
 
 type TaskOption = { id: string; title: string }
@@ -36,7 +35,8 @@ export function Timer({ projectId, tasks, running }: { projectId: string; tasks:
 
   return (
     <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border p-5">
-      <span className="font-mono text-3xl tabular-nums">
+      {/* L'heure avance entre le rendu serveur et l'hydratation : écart attendu. */}
+      <span suppressHydrationWarning className="font-mono text-3xl tabular-nums">
         {hh}:{mm}:{ss}
       </span>
       {running ? (
@@ -89,7 +89,7 @@ export function ManualEntryForm({ projectId, tasks }: { projectId: string; tasks
       </Field>
       <div className="grid grid-cols-3 gap-3">
         <Field label="Date" htmlFor="entry-date">
-          <Input id="entry-date" name="date" type="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} className="h-9" />
+          <Input id="entry-date" name="date" type="date" required defaultValue={isoDay()} className="h-9" />
         </Field>
         <Field label="Heures" htmlFor="entry-hours">
           <Input id="entry-hours" name="hours" type="number" min={0} step={1} placeholder="0" className="h-9" />

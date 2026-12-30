@@ -49,7 +49,9 @@ export function CommentThread({ taskId, comments, currentUserId, isAdmin }: Comm
                 {c.author?.role === "admin" && (
                   <span className="rounded-full border border-border px-1.5 text-[10px] text-muted-foreground">Prestataire</span>
                 )}
-                <span className="text-muted-foreground">{formatRelative(c.created_at)}</span>
+                <span suppressHydrationWarning className="text-muted-foreground">
+                  {formatRelative(c.created_at)}
+                </span>
                 {(c.author_id === currentUserId || isAdmin) && (
                   <button
                     type="button"

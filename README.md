@@ -1,7 +1,7 @@
 # Deadlines
 
 Portail client / CRM de suivi de projet (Next.js 16 · Supabase · shadcn/ui).
-Architecture et feuille de route : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Documentation complète : [PROJECT_DOCS.md](PROJECT_DOCS.md).
 
 ## Démarrage
 

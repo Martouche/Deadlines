@@ -75,7 +75,7 @@ export async function inviteClientUser(clientId: string, _prev: ActionResult, fo
 
     // Compte déjà existant ? On le rattache sans renvoyer d'invitation.
     const existing = check(
-      await supabase.from("profiles").select("id, role").eq("email", email).maybeSingle(),
+      await supabase.from("profiles").select("id, role, client_id").eq("email", email).maybeSingle(),
       "Recherche du compte",
     )
     if (existing?.role === "admin") throw new ActionError("Ce compte est un administrateur.")
@@ -90,14 +90,18 @@ export async function inviteClientUser(clientId: string, _prev: ActionResult, fo
       userId = data.user.id
     }
 
-    checkRows(
-      await supabase
-        .from("profiles")
-        .update({ client_id: clientId, ...(fullName ? { full_name: fullName } : {}) })
-        .eq("id", userId)
-        .select("id"),
-      "Rattachement du compte au client",
-    )
+    // Contact déjà rattaché à un autre client : on lui ouvre les projets sans le détacher. Sinon il
+    // disparaîtrait de la fiche d'origine tout en gardant ses accès.
+    if (!existing?.client_id) {
+      checkRows(
+        await supabase
+          .from("profiles")
+          .update({ client_id: clientId, ...(fullName ? { full_name: fullName } : {}) })
+          .eq("id", userId)
+          .select("id"),
+        "Rattachement du compte au client",
+      )
+    }
 
     if (projectIds.length > 0) {
       check(

@@ -10,12 +10,12 @@ import type { ActionResult, TaskPriority, TaskStatus } from "@/lib/types"
 
 const STEP = 1024
 
-type TaskInfo = { title: string; status: TaskStatus; project_id: string }
+type TaskInfo = { title: string; status: TaskStatus; project_id: string; client_validated_at: string | null }
 
-/** État de la tâche avant modification : sert à ne notifier que le passage en révision. */
+/** État de la tâche avant modification : sert à ne notifier que les vrais changements. */
 async function taskInfo(supabase: Awaited<ReturnType<typeof createClient>>, taskId: string) {
   return check(
-    await supabase.from("tasks").select("title, status, project_id").eq("id", taskId).single<TaskInfo>(),
+    await supabase.from("tasks").select("title, status, project_id, client_validated_at").eq("id", taskId).single<TaskInfo>(),
     "Lecture de la tâche",
   )
 }
@@ -68,13 +68,20 @@ export type TaskPatch = Partial<{
   deadline: string | null
 }>
 
+/** Les types ne protègent pas une Server Action appelée à la main : on ne garde que ces colonnes. */
+function taskFields({ title, description, status, priority, deadline }: TaskPatch): TaskPatch {
+  const fields: TaskPatch = { title: title?.trim(), description, status, priority, deadline }
+  if (fields.title === "") throw new ActionError("Le titre est obligatoire.")
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
+}
+
 export async function updateTask(taskId: string, patch: TaskPatch): Promise<ActionResult> {
   return runAction("tasks.update", { taskId, patch }, async () => {
     await assertAdmin()
-    if (patch.title !== undefined && !patch.title.trim()) throw new ActionError("Le titre est obligatoire.")
+    const fields = taskFields(patch)
     const supabase = await createClient()
-    const before = patch.status === "review" ? await taskInfo(supabase, taskId) : null
-    checkRows(await supabase.from("tasks").update(patch).eq("id", taskId).select("id"), "Mise à jour de la tâche")
+    const before = fields.status === "review" ? await taskInfo(supabase, taskId) : null
+    checkRows(await supabase.from("tasks").update(fields).eq("id", taskId).select("id"), "Mise à jour de la tâche")
     if (before && before.status !== "review") await notifyReview(before, taskId)
     refresh()
   })
@@ -109,11 +116,26 @@ export async function setTaskLabels(taskId: string, labelIds: string[]): Promise
   return runAction("tasks.labels", { taskId, labelIds }, async () => {
     await assertAdmin()
     const supabase = await createClient()
-    check(await supabase.from("task_labels").delete().eq("task_id", taskId), "Mise à jour des étiquettes")
-    if (labelIds.length > 0) {
+    const current = check(
+      await supabase.from("task_labels").select("label_id").eq("task_id", taskId),
+      "Lecture des étiquettes",
+    ).map((l) => l.label_id as string)
+    const added = labelIds.filter((id) => !current.includes(id))
+    const removed = current.filter((id) => !labelIds.includes(id))
+
+    // Ajout avant retrait, et seulement les différences : un échec ne vide pas toutes les étiquettes.
+    if (added.length > 0) {
       check(
-        await supabase.from("task_labels").insert(labelIds.map((label_id) => ({ task_id: taskId, label_id }))),
-        "Mise à jour des étiquettes",
+        await supabase
+          .from("task_labels")
+          .upsert(added.map((label_id) => ({ task_id: taskId, label_id })), { ignoreDuplicates: true }),
+        "Ajout d'étiquettes",
+      )
+    }
+    if (removed.length > 0) {
+      check(
+        await supabase.from("task_labels").delete().eq("task_id", taskId).in("label_id", removed),
+        "Retrait d'étiquettes",
       )
     }
     refresh()
@@ -124,8 +146,9 @@ export async function setTaskLabels(taskId: string, labelIds: string[]): Promise
 export async function validateTask(taskId: string): Promise<ActionResult> {
   return runAction("tasks.validate", { taskId }, async () => {
     const supabase = await createClient()
-    check(await supabase.rpc("validate_task", { p_task_id: taskId }), "Validation de l'étape")
     const task = await taskInfo(supabase, taskId)
+    check(await supabase.rpc("validate_task", { p_task_id: taskId }), "Validation de l'étape")
+    if (task.client_validated_at) return refresh() // déjà validée : pas de second e-mail
     await notify({
       event: "validated",
       projectId: task.project_id,

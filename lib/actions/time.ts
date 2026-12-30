@@ -44,7 +44,8 @@ export async function addManualEntry(projectId: string, _prev: ActionResult, for
     const total = Math.round(hours * 60 + minutes)
     if (!Number.isFinite(total) || total <= 0) throw new ActionError("Indique une durée.")
 
-    const startedAt = new Date(`${date}T09:00:00`)
+    const startedAt = new Date(`${date}T09:00:00Z`)
+    if (Number.isNaN(startedAt.getTime())) throw new ActionError("La date n'est pas valide.")
     const endedAt = new Date(startedAt.getTime() + total * 60_000)
 
     const supabase = await createClient()

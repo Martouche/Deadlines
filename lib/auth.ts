@@ -1,6 +1,7 @@
 import "server-only"
 import { cache } from "react"
 import { notFound, redirect } from "next/navigation"
+import { isAuthRetryableFetchError } from "@supabase/supabase-js"
 
 import { ActionError } from "@/lib/actions/run"
 import { read } from "@/lib/data"
@@ -20,7 +21,9 @@ export type Profile = {
 /** Profil de l'utilisateur connecté (mis en cache pour la durée de la requête). */
 export const getProfile = cache(async (): Promise<Profile | null> => {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user }, error } = await supabase.auth.getUser()
+  // Panne réseau / Supabase : ce n'est pas une déconnexion, on le dit au lieu de renvoyer vers /login.
+  if (isAuthRetryableFetchError(error)) throw new Error("Service d'authentification indisponible. Réessaie dans un instant.")
   if (!user) return null
 
   const data = await read(
@@ -36,7 +39,8 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
 
 export async function requireUser() {
   const profile = await getProfile()
-  if (!profile) redirect("/login")
+  // Le proxy a laissé passer mais la session est révoquée : nettoyer les cookies avant /login.
+  if (!profile) redirect("/auth/expired")
   return profile
 }
 

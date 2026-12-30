@@ -4,7 +4,7 @@ import { Download } from "lucide-react"
 
 import { EntryList, ManualEntryForm, Timer } from "@/components/time/time-tracker"
 import { buttonVariants } from "@/components/ui/button"
-import { read } from "@/lib/data"
+import { read, readAll } from "@/lib/data"
 import { formatMinutes, formatMoney } from "@/lib/format"
 import { getProject } from "@/lib/projects"
 import { createClient } from "@/lib/supabase/server"
@@ -19,29 +19,29 @@ export default async function TimePage({ params }: PageProps<"/projects/[project
 
   const supabase = await createClient()
   const [entries, tasks] = await Promise.all([
-    read(
-      "time_entries",
+    readAll("time_entries", (from, to) =>
       supabase
         .from("time_entries")
         .select("id, task_id, started_at, ended_at, minutes, note, billable, task:tasks(title)")
         .eq("project_id", projectId)
         .order("started_at", { ascending: false })
+        .order("id")
+        .range(from, to)
         .returns<TimeEntry[]>(),
     ),
     read("tasks", supabase.from("tasks").select("id, title").eq("project_id", projectId).order("title")),
   ])
 
-  const all = entries ?? []
-  const running = all.find((e) => !e.ended_at) ?? null
-  const done = all.filter((e) => e.ended_at)
+  const running = entries.find((e) => !e.ended_at) ?? null
+  const done = entries.filter((e) => e.ended_at)
   const total = done.reduce((s, e) => s + (e.minutes ?? 0), 0)
   const billable = done.filter((e) => e.billable).reduce((s, e) => s + (e.minutes ?? 0), 0)
   const rate = project.budget_cents && total > 0 ? Math.round(project.budget_cents / (total / 60)) : null
 
-  const byTask = new Map<string, { title: string; minutes: number }>()
+  const byTask = new Map<string, { id: string; title: string; minutes: number }>()
   for (const e of done) {
     const key = e.task_id ?? "general"
-    const current = byTask.get(key) ?? { title: e.task?.title ?? "Temps général", minutes: 0 }
+    const current = byTask.get(key) ?? { id: key, title: e.task?.title ?? "Temps général", minutes: 0 }
     byTask.set(key, { ...current, minutes: current.minutes + (e.minutes ?? 0) })
   }
   const breakdown = [...byTask.values()].sort((a, b) => b.minutes - a.minutes)
@@ -73,7 +73,7 @@ export default async function TimePage({ params }: PageProps<"/projects/[project
               <h2 className="mb-3 text-sm font-medium text-muted-foreground">Par tâche</h2>
               <ul className="flex flex-col gap-3">
                 {breakdown.map((b) => (
-                  <li key={b.title} className="flex flex-col gap-1.5">
+                  <li key={b.id} className="flex flex-col gap-1.5">
                     <div className="flex justify-between text-sm">
                       <span className="truncate">{b.title}</span>
                       <span className="font-mono text-muted-foreground">{formatMinutes(b.minutes)}</span>
@@ -99,7 +99,7 @@ export default async function TimePage({ params }: PageProps<"/projects/[project
                 </a>
               )}
             </div>
-            <EntryList entries={all} />
+            <EntryList entries={entries} />
           </section>
         </div>
 

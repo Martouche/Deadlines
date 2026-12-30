@@ -4,7 +4,7 @@ import { History } from "lucide-react"
 import { EmptyState } from "@/components/app/empty-state"
 import { formatActivity } from "@/lib/activity"
 import { read } from "@/lib/data"
-import { formatDate, formatRelative } from "@/lib/format"
+import { formatDate, formatRelative, isoDay } from "@/lib/format"
 import { getProject } from "@/lib/projects"
 import { createClient } from "@/lib/supabase/server"
 import type { ActivityLog } from "@/lib/types"
@@ -35,7 +35,7 @@ export default async function ActivityPage({ params }: PageProps<"/projects/[pro
   // Regroupement par jour.
   const days = new Map<string, ActivityLog[]>()
   for (const log of logs) {
-    const day = log.created_at.slice(0, 10)
+    const day = isoDay(log.created_at)
     days.set(day, [...(days.get(day) ?? []), log])
   }
 

@@ -1,9 +1,29 @@
-import { differenceInCalendarDays, format, formatDistanceToNow, parseISO } from "date-fns"
+import { TZDate } from "@date-fns/tz"
+import { differenceInCalendarDays, format, formatDistanceToNow, parseISO, startOfMonth } from "date-fns"
 import { fr } from "date-fns/locale"
+
+// Le serveur tourne en UTC, le navigateur dans le fuseau du visiteur : sans fuseau imposé, les
+// heures affichées sont décalées et le rendu diffère entre les deux.
+const TIME_ZONE = "Europe/Paris"
+
+/** Date seule (« 2026-10-14 ») : telle quelle. Horodatage : converti à l'heure de Paris. */
+function toDate(value: string) {
+  return value.length === 10 ? parseISO(value) : new TZDate(value, TIME_ZONE)
+}
+
+/** Jour à Paris au format AAAA-MM-JJ (aujourd'hui par défaut). */
+export function isoDay(value: string | number = Date.now()) {
+  return format(new TZDate(value as string, TIME_ZONE), "yyyy-MM-dd")
+}
+
+/** Premier instant du mois en cours à Paris, en ISO UTC (pour filtrer des horodatages). */
+export function startOfCurrentMonth() {
+  return new Date(startOfMonth(new TZDate(Date.now(), TIME_ZONE)).getTime()).toISOString()
+}
 
 export function formatDate(value: string | null, pattern = "d MMM yyyy") {
   if (!value) return "—"
-  return format(parseISO(value), pattern, { locale: fr })
+  return format(toDate(value), pattern, { locale: fr })
 }
 
 export function formatRelative(value: string) {
@@ -12,7 +32,7 @@ export function formatRelative(value: string) {
 
 /** Jours restants avant une date (négatif = en retard). */
 export function daysUntil(value: string) {
-  return differenceInCalendarDays(parseISO(value), new Date())
+  return differenceInCalendarDays(parseISO(value), parseISO(isoDay()))
 }
 
 export function formatDeadline(value: string | null) {

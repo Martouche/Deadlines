@@ -42,7 +42,7 @@ export default async function LogsPage({ searchParams }: PageProps<"/admin/logs"
     .limit(300)
   if (level) query = query.eq("level", level)
   // Recherche sur l'action ou la référence (caractères spéciaux de PostgREST retirés).
-  const term = search.replace(/[,()*%]/g, "")
+  const term = search.replace(/[,()*%"\\]/g, "")
   if (term) query = query.or(`action.ilike.*${term}*,ref.eq.${term}`)
 
   const logs = await read("app_logs", query.returns<LogRow[]>())

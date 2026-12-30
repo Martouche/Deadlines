@@ -51,12 +51,15 @@ export async function signInWithMagicLink(_prev: LoginState, formData: FormData)
       },
     })
 
-    // 400/422 = compte inexistant : même réponse que s'il existait (pas d'énumération des clients).
-    if (error && error.status !== 400 && error.status !== 422) {
+    // 400/422 = compte inexistant ; 429 = trop de demandes, renvoyé seulement si le compte existe.
+    // Même réponse dans tous les cas (pas d'énumération des clients) ; le 429 reste visible dans les logs.
+    if (error?.status === 429) {
+      await logEvent({ level: "warn", action: "auth.magic_link.rate_limit", ref, context: { email }, error: describeError(error) })
+    } else if (error && error.status !== 400 && error.status !== 422) {
       await logEvent({ level: "error", action: "auth.magic_link.supabase", ref, context: { email }, error: describeError(error) })
-      return { status: "error", message: `Envoi impossible pour le moment (${error.message}). Réf. ${ref}.` }
+      return { status: "error", message: `Envoi impossible pour le moment. Réessaie plus tard (réf. ${ref}).` }
     }
-    return { status: "sent", message: `Si un compte existe pour ${email}, un lien de connexion vient d'être envoyé.` }
+    return { status: "sent", message: `Si un compte existe pour ${email}, un lien de connexion a été envoyé. Rien reçu ? Attends une minute avant d'en redemander un.` }
   })
 }
 
@@ -75,7 +78,7 @@ export async function signInWithPassword(_prev: LoginState, formData: FormData):
       }
       // Erreur de configuration (clé API, URL…) ou panne Supabase.
       await logEvent({ level: "error", action: "auth.password.supabase", ref, context: { email }, error: describeError(error) })
-      return { status: "error", message: `Connexion impossible pour le moment (${error.message}). Réf. ${ref}.` }
+      return { status: "error", message: `Connexion impossible pour le moment. Réessaie plus tard (réf. ${ref}).` }
     }
 
     redirect(safeNextPath(String(formData.get("next") ?? "")))
